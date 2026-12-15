@@ -147,30 +147,31 @@ func alreadyLost(uses []inuse.Use, held []images.Image) []Finding {
 func judge(uses []inuse.Use, held []images.Image, removals map[string]registry.Removal) []Finding {
 	slices.SortStableFunc(uses, func(a, b inuse.Use) int { return cmp.Compare(a.Need, b.Need) })
 
-	byImage := map[string]*Finding{}
+	var findings []Finding
+	position := map[string]int{} // in findings, by digest, or by name when the digest is not known
 	for _, use := range uses {
 		image, found := images.Find(use.Ref, held)
-		key := image.Digest
-		if !found {
-			key = use.Ref.String()
-		}
-
-		finding, seen := byImage[key]
+		key := cmp.Or(image.Digest, use.Ref.Digest, use.Ref.String())
+		at, seen := position[key]
 		if !seen {
-			finding = &Finding{Ref: use.Ref, Need: use.Need, TagMoved: tagMoved(use.Ref, held)}
-			finding.Status, finding.Rule = statusOf(image, found, removals)
-			byImage[key] = finding
+			at = len(findings)
+			findings = append(findings, newFinding(use, image, found, held, removals))
+			position[key] = at
 		}
+		if !found {
+			position[use.Ref.String()] = at // the workload of this pod knows the lost image by name only
+		}
+		finding := &findings[at]
 		if use.Need == finding.Need && !slices.Contains(finding.UsedBy, use.By) {
 			finding.UsedBy = append(finding.UsedBy, use.By)
 		}
 	}
-
-	findings := make([]Finding, 0, len(byImage))
-	for _, finding := range byImage {
-		findings = append(findings, *finding)
-	}
 	return findings
+}
+
+func newFinding(use inuse.Use, image images.Image, found bool, held []images.Image, removals map[string]registry.Removal) Finding {
+	status, rule := statusOf(image, found, removals)
+	return Finding{Ref: use.Ref, Status: status, Rule: rule, TagMoved: tagMoved(use.Ref, held), Need: use.Need}
 }
 
 func statusOf(image images.Image, found bool, removals map[string]registry.Removal) (Status, int) {

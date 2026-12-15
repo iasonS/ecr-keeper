@@ -21,7 +21,6 @@ ecr-keeper compares what the cluster needs with ECR's own preview of what it wil
     running     lost:v1 (04592b633510)   not in ECR                       pod default/lost-7dfb8f567c-5wr8g
     running     api:v1 (aee1261b179e)    deleted within a day by rule 2   pod default/api-7986d7bc49-d55jv
     scheduled   report:v1                not in ECR                       cronjob default/report
-    rollback    web:v0                   not in ECR                       replicaset default/web-766465f7bd
 
     5 images in 4 repositories: 3 at risk, 1 old versions lost or about to be, 1 kept
 
@@ -31,7 +30,7 @@ It uses the current kubeconfig context and the default AWS credentials, and chan
 | --- | --- |
 | `running` | a pod runs the image now |
 | `scheduled` | a Deployment, StatefulSet, DaemonSet or CronJob starts its next pod from it |
-| `rollback` | only an older version of a Deployment uses it |
+| `rollback` | only an older version of a Deployment uses it; counted, and listed with `--old-versions` |
 
 Running and scheduled images that ECR does not keep are at risk. The exit code is 0 when
 nothing is at risk, 2 when something is, and 1 when the check itself failed, so it can run in a
@@ -84,8 +83,11 @@ Otherwise `ecr-keeper tag` can do it from the cluster. It gives every running im
 because it needs permission to push and delete images, and AWS cannot limit that permission to
 ecr-keeper's own tags.
 
-    helm upgrade ecr-keeper ... --set tagging.enabled=true --set tagging.cluster=prod   # only logs
-    helm upgrade ecr-keeper ... --set tagging.mode=apply                                # writes tags
+    helm upgrade ecr-keeper oci://ghcr.io/iasons/charts/ecr-keeper -n ecr-keeper --reuse-values \
+      --set tagging.enabled=true --set tagging.cluster=prod \
+      --set 'tagging.serviceAccount.annotations.eks\.amazonaws\.com/role-arn=<its own role>'
+
+This only logs what it would tag. Add `--set tagging.mode=apply` to write the tags.
 
 Put this rule first in the policy of each repository. ECR never lets a lower-priority rule expire an
 image whose tags a higher-priority rule matches.
@@ -132,8 +134,6 @@ starts a dry run and deletes nothing.
 - StatefulSets and DaemonSets are checked for their current version only, not for older ones.
 - ECR holds one preview per repository at a time. ecr-keeper waits up to 5 minutes for another
   caller's preview, and starts over when theirs replaced its own.
-- Each check reads all pods and workloads at once. Raise `watch.resources.limits.memory` on a very
-  large cluster.
 
 ## Build and test
 

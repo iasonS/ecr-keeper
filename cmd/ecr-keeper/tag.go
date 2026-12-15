@@ -48,9 +48,11 @@ func runTag(ctx context.Context, args []string) error {
 	ticker := time.NewTicker(*interval)
 	defer ticker.Stop()
 	for {
-		if err := k.RunOnce(ctx); err != nil {
+		roundCtx, cancel := context.WithTimeout(ctx, *interval)
+		if err := k.RunOnce(roundCtx); err != nil {
 			slog.Error("round failed", "error", err)
 		}
+		cancel()
 		select {
 		case <-ctx.Done():
 			return nil

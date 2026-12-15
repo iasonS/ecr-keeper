@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"flag"
+	"os"
 	"testing"
 )
 
@@ -14,6 +15,7 @@ func TestWrongUseIsNotReadAsImagesAtRisk(t *testing.T) {
 		"flag without value":  {"check", "--policy"},
 		"unexpected argument": {"check", "team/api"},
 		"missing flag":        {"tag"},
+		"empty policy":        {"check", "--policy", os.DevNull},
 		"wrong mode":          {"tag", "--cluster", "prod", "--mode", "write"},
 		"interval of zero":    {"watch", "--interval", "0s"},
 	}

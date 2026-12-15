@@ -14,17 +14,23 @@ import (
 )
 
 // Print writes every image that ECR does not keep as a table, then the repositories that were
-// skipped or could not be checked, and a summary line.
-func (r Report) Print(out io.Writer) {
-	var lost []Finding
+// skipped or could not be checked, and a summary line. Old versions are only counted, unless
+// withOldVersions lists them too.
+func (r Report) Print(out io.Writer, withOldVersions bool) {
+	var shown []Finding
+	lost := 0
 	for _, finding := range r.Findings {
-		if finding.Status != Kept {
-			lost = append(lost, finding)
+		if finding.Status == Kept {
+			continue
+		}
+		lost++
+		if finding.AtRisk() || withOldVersions {
+			shown = append(shown, finding)
 		}
 	}
 
-	if len(lost) > 0 {
-		printTable(out, lost)
+	if len(shown) > 0 {
+		printTable(out, shown)
 	}
 	if len(r.Skipped) > 0 {
 		fmt.Fprintf(out, "skipped %d repositories of %s, which this AWS identity may not read\n",
@@ -34,7 +40,7 @@ func (r Report) Print(out io.Writer) {
 		fmt.Fprintf(out, "could not check %s in full: %s\n", firstAndMore(group.repositories), group.reason)
 	}
 	fmt.Fprintf(out, "%d images in %d repositories: %d at risk, %d old versions lost or about to be, %d kept\n",
-		len(r.Findings), r.Repositories, r.AtRisk(), len(lost)-r.AtRisk(), len(r.Findings)-len(lost))
+		len(r.Findings), r.Repositories, r.AtRisk(), lost-r.AtRisk(), len(r.Findings)-lost)
 }
 
 func printTable(out io.Writer, findings []Finding) {

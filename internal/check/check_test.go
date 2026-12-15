@@ -142,6 +142,20 @@ func TestOneFindingPerImageNamedByItsMostUrgentUse(t *testing.T) {
 	}
 }
 
+func TestLostImagesWithTheSameTagAreCountedOnTheirOwn(t *testing.T) {
+	report := run(t, Checker{
+		Cluster: fakeCluster{
+			named(inuse.Scheduled, "api", "prod", "deployment web/api"),
+			running("api", "prod", first, "web/api-1"),
+			running("api", "prod", second, "web/api-2"),
+		},
+		Registry: &fakeRegistry{},
+	})
+	if len(report.Findings) != 2 || report.AtRisk() != 2 {
+		t.Fatalf("got %+v, want one finding for each of the two images", report.Findings)
+	}
+}
+
 func TestPrint(t *testing.T) {
 	report := run(t, Checker{
 		Cluster: fakeCluster{
@@ -164,7 +178,7 @@ func TestPrint(t *testing.T) {
 	})
 
 	var out strings.Builder
-	report.Print(&out)
+	report.Print(&out, true)
 	want := `NEED        IMAGE                   WHAT HAPPENS                     USED BY
 running     api:v1 (aaaaaaaaaaaa)   deleted within a day by rule 2   pod web/api-1 and 1 more
 scheduled   report:v1               not in ECR                       cronjob web/report
@@ -175,6 +189,12 @@ could not check secret in full: access denied
 `
 	if out.String() != want {
 		t.Fatalf("got\n%s\nwant\n%s", out.String(), want)
+	}
+
+	out.Reset()
+	report.Print(&out, false)
+	if want := strings.Replace(want, "rollback    api:v0                  not in ECR                       replicaset web/api-old\n", "", 1); out.String() != want {
+		t.Fatalf("without old versions: got\n%s\nwant\n%s", out.String(), want)
 	}
 }
 
@@ -204,7 +224,7 @@ func TestPrintGroupsWhatWasNotChecked(t *testing.T) {
 	report.Failures = []Failure{denied("api"), denied("web"), {Repo: repo("slow"), Err: errors.New("timeout")}}
 
 	var out strings.Builder
-	report.Print(&out)
+	report.Print(&out, false)
 	want := `skipped 1 repositories of account 602401143452, which this AWS identity may not read
 could not check api and 1 more in full: AccessDeniedException: not allowed on api
 could not check slow in full: timeout

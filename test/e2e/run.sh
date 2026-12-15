@@ -93,7 +93,7 @@ kubectl rollout status deployment web --timeout 120s
 step "check"
 go build -o "$work/ecr-keeper" ./cmd/ecr-keeper
 code=0
-output=$(AWS_ENDPOINT_URL=$FAKE_ECR "$work/ecr-keeper" check) || code=$?
+output=$(AWS_ENDPOINT_URL=$FAKE_ECR "$work/ecr-keeper" check --old-versions) || code=$?
 echo "$output"
 [ $code -eq 2 ] || { echo "check exited with $code, want 2"; exit 1; }
 expect "$output" '^running +lost:v1 \([0-9a-f]{12}\) +not in ECR +pod default/lost-'
