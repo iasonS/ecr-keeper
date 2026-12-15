@@ -28,6 +28,7 @@ type Server struct {
 	PageSize     int             // images per page; 0 means all in one page
 	BusyStarts   int             // this many previews are refused because another one runs
 	Restarts     int             // this many completed previews are replaced by another caller's
+	OtherPolicy  int             // this many previews answer for another caller's policy
 
 	mutex        sync.Mutex
 	polls        map[string]int
@@ -135,7 +136,7 @@ func (s *Server) startPreview(out http.ResponseWriter, body request) {
 		s.polls = map[string]int{}
 	}
 	s.polls[body.RepositoryName] = 0
-	reply(out, map[string]any{"status": "IN_PROGRESS"})
+	reply(out, map[string]any{"status": "IN_PROGRESS", "lifecyclePolicyText": s.PolicyTested})
 }
 
 // getPreview is still in progress at the first call after a start.
@@ -150,6 +151,11 @@ func (s *Server) getPreview(out http.ResponseWriter, body request) {
 		reply(out, map[string]any{"status": "IN_PROGRESS"})
 		return
 	}
+	if s.polls[body.RepositoryName] > 2 && s.OtherPolicy > 0 {
+		s.OtherPolicy--
+		reply(out, map[string]any{"status": "COMPLETE", "lifecyclePolicyText": "{their policy}"})
+		return
+	}
 	var results []any
 	for _, image := range s.Repositories[body.RepositoryName] {
 		if image.Expires > 0 {
@@ -158,7 +164,7 @@ func (s *Server) getPreview(out http.ResponseWriter, body request) {
 			})
 		}
 	}
-	s.replyPage(out, "previewResults", results, body.NextToken, map[string]any{"status": "COMPLETE"})
+	s.replyPage(out, "previewResults", results, body.NextToken, map[string]any{"status": "COMPLETE", "lifecyclePolicyText": s.PolicyTested})
 }
 
 func (s *Server) putImage(out http.ResponseWriter, body request) {

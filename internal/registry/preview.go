@@ -58,7 +58,7 @@ func (e *ECR) previewOnce(ctx context.Context, repo images.Repo, policy string) 
 		start.LifecyclePolicyText = aws.String(policy)
 	}
 
-	_, err := client.StartLifecyclePolicyPreview(ctx, start)
+	started, err := client.StartLifecyclePolicyPreview(ctx, start)
 	if _, noPolicy := errors.AsType[*types.LifecyclePolicyNotFoundException](err); noPolicy {
 		return nil, nil
 	}
@@ -68,10 +68,11 @@ func (e *ECR) previewOnce(ctx context.Context, repo images.Repo, policy string) 
 	if err != nil {
 		return nil, fmt.Errorf("start lifecycle preview: %w", err)
 	}
-	return e.readPreview(ctx, client, repo)
+	return e.readPreview(ctx, client, repo, aws.ToString(started.LifecyclePolicyText))
 }
 
-func (e *ECR) readPreview(ctx context.Context, client *ecr.Client, repo images.Repo) (map[string]Removal, error) {
+// readPreview returns errBusy when the results are not those of the policy we started.
+func (e *ECR) readPreview(ctx context.Context, client *ecr.Client, repo images.Repo, policy string) (map[string]Removal, error) {
 	request := &ecr.GetLifecyclePolicyPreviewInput{
 		RegistryId:     aws.String(repo.Account),
 		RepositoryName: aws.String(repo.Name),
@@ -91,9 +92,9 @@ func (e *ECR) readPreview(ctx context.Context, client *ecr.Client, repo images.R
 		if err != nil {
 			return nil, fmt.Errorf("read lifecycle preview: %w", err)
 		}
-		// Someone started a new preview since ours completed. Its page is empty until it is
-		// done, which would read as "nothing is removed".
-		if page.Status != types.LifecyclePolicyPreviewStatusComplete {
+		// Another caller may have started a new preview since ours. Its page is empty until it
+		// is done, which would read as "nothing is removed", and then it answers for their policy.
+		if page.Status != types.LifecyclePolicyPreviewStatusComplete || aws.ToString(page.LifecyclePolicyText) != policy {
 			return nil, errBusy
 		}
 		for _, result := range page.PreviewResults {

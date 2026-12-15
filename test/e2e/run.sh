@@ -100,7 +100,7 @@ expect "$output" '^running +lost:v1 \([0-9a-f]{12}\) +not in ECR +pod default/lo
 expect "$output" '^running +api:v1 \([0-9a-f]{12}\) +deleted within a day by rule 2 +pod default/api-'
 expect "$output" '^scheduled +report:v1 +not in ECR +cronjob default/report$'
 expect "$output" '^rollback +web:v0 +not in ECR +replicaset default/web-'
-expect "$output" '^5 images in 4 repositories: 3 at risk, 1 old versions without their image, 1 kept$'
+expect "$output" '^5 images in 4 repositories: 3 at risk, 1 old versions lost or about to be, 1 kept$'
 
 step "watch, from the chart"
 docker build -q -t ghcr.io/iasons/ecr-keeper:e2e . >/dev/null

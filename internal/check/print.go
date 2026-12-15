@@ -33,7 +33,7 @@ func (r Report) Print(out io.Writer) {
 	for _, group := range groupFailures(r.Failures) {
 		fmt.Fprintf(out, "could not check %s in full: %s\n", firstAndMore(group.repositories), group.reason)
 	}
-	fmt.Fprintf(out, "%d images in %d repositories: %d at risk, %d old versions without their image, %d kept\n",
+	fmt.Fprintf(out, "%d images in %d repositories: %d at risk, %d old versions lost or about to be, %d kept\n",
 		len(r.Findings), r.Repositories, r.AtRisk(), len(lost)-r.AtRisk(), len(r.Findings)-len(lost))
 }
 

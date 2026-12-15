@@ -171,7 +171,7 @@ scheduled   report:v1               not in ECR                       cronjob web
 rollback    api:v0                  not in ECR                       replicaset web/api-old
 
 could not check secret in full: access denied
-4 images in 4 repositories: 2 at risk, 1 old versions without their image, 1 kept
+4 images in 4 repositories: 2 at risk, 1 old versions lost or about to be, 1 kept
 `
 	if out.String() != want {
 		t.Fatalf("got\n%s\nwant\n%s", out.String(), want)
@@ -208,7 +208,7 @@ func TestPrintGroupsWhatWasNotChecked(t *testing.T) {
 	want := `skipped 1 repositories of account 602401143452, which this AWS identity may not read
 could not check api and 1 more in full: AccessDeniedException: not allowed on api
 could not check slow in full: timeout
-0 images in 1 repositories: 0 at risk, 0 old versions without their image, 0 kept
+0 images in 1 repositories: 0 at risk, 0 old versions lost or about to be, 0 kept
 `
 	if out.String() != want {
 		t.Fatalf("got\n%s\nwant\n%s", out.String(), want)

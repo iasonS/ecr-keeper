@@ -23,7 +23,7 @@ ecr-keeper compares what the cluster needs with ECR's own preview of what it wil
     scheduled   report:v1                not in ECR                       cronjob default/report
     rollback    web:v0                   not in ECR                       replicaset default/web-766465f7bd
 
-    5 images in 4 repositories: 3 at risk, 1 old versions without their image, 1 kept
+    5 images in 4 repositories: 3 at risk, 1 old versions lost or about to be, 1 kept
 
 It uses the current kubeconfig context and the default AWS credentials, and changes no image.
 
@@ -129,8 +129,7 @@ starts a dry run and deletes nothing.
   starts pods from later, are not seen until a pod runs.
 - StatefulSets and DaemonSets are checked for their current version only, not for older ones.
 - ECR holds one preview per repository at a time. ecr-keeper waits up to 5 minutes for another
-  caller's preview. If someone tests a different policy at the same moment, the result can be that
-  policy's; the next check corrects it.
+  caller's preview, and starts over when theirs replaced its own.
 - Each check reads all pods and workloads at once. Raise `watch.resources.limits.memory` on a very
   large cluster.
 

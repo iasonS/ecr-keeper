@@ -52,7 +52,7 @@ func TestMetricsFollowTheLastCheck(t *testing.T) {
 	watcher.checkOnce(context.Background())
 	expectAtRisk(apiExpires)
 	if got := testutil.ToFloat64(watcher.images.WithLabelValues("gone", "rollback")); got != 1 {
-		t.Errorf("old versions without their image: got %v, want 1", got)
+		t.Errorf("old versions lost or about to be: got %v, want 1", got)
 	}
 	if got := testutil.ToFloat64(watcher.failed); got != 1 {
 		t.Errorf("failed repositories: got %v, want 1", got)

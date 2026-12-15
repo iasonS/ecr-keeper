@@ -88,6 +88,7 @@ func TestPreviewStartsOverWhenAnotherCallerIsInTheWay(t *testing.T) {
 	tests := map[string]*fakeecr.Server{
 		"another preview runs at the start":       {BusyStarts: 2},
 		"another preview replaces the first read": {Restarts: 1},
+		"the results are for another policy":      {OtherPolicy: 1},
 	}
 	for name, fake := range tests {
 		t.Run(name, func(t *testing.T) {
