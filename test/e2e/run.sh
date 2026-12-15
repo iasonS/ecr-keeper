@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs the chart in a throwaway kind cluster and checks what watch, check and tag report.
 # The cluster pulls images under real ECR names from a local registry; the ECR API is the fake
-# in internal/fakeecr. Needs docker, kind, kubectl, helm, go, curl and jq.
+# in internal/fakeecr. Needs docker, kind, kubectl, helm, go and curl.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

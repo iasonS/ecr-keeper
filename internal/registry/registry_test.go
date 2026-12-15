@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
@@ -21,7 +22,7 @@ func connect(t *testing.T, fake *fakeecr.Server) *ECR {
 	return &ECR{Config: aws.Config{
 		BaseEndpoint: aws.String(server.URL),
 		Credentials:  credentials.NewStaticCredentialsProvider("test", "test", ""),
-	}}
+	}, poll: time.Millisecond}
 }
 
 func TestListReadsEveryPage(t *testing.T) {
@@ -66,6 +67,25 @@ func TestPreviewWaitsAndReadsEveryPage(t *testing.T) {
 	}
 	if fake.PolicyTested != "{new policy}" {
 		t.Fatalf("tested the policy %q", fake.PolicyTested)
+	}
+}
+
+func TestPreviewStartsOverWhenAnotherCallerIsInTheWay(t *testing.T) {
+	tests := map[string]*fakeecr.Server{
+		"another preview runs at the start":       {BusyStarts: 2},
+		"another preview replaces the first read": {Restarts: 1},
+	}
+	for name, fake := range tests {
+		t.Run(name, func(t *testing.T) {
+			fake.Repositories = map[string][]fakeecr.Image{"api": {{Digest: "sha256:a", Expires: 1}}}
+			removals, err := connect(t, fake).Preview(t.Context(), repo, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := map[string]Removal{"sha256:a": {Rule: 1}}; !reflect.DeepEqual(removals, want) {
+				t.Fatalf("got %+v, want %+v", removals, want)
+			}
+		})
 	}
 }
 

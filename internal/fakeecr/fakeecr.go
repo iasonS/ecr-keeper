@@ -24,6 +24,8 @@ type Server struct {
 	Repositories map[string][]Image
 	NoPolicy     map[string]bool // repositories without a lifecycle policy
 	PageSize     int             // images per page; 0 means all in one page
+	BusyStarts   int             // this many previews are refused because another one runs
+	Restarts     int             // this many completed previews are replaced by another caller's
 
 	mutex        sync.Mutex
 	polls        map[string]int
@@ -106,6 +108,11 @@ func (s *Server) startPreview(out http.ResponseWriter, body request) {
 		fail(out, "LifecyclePolicyNotFoundException")
 		return
 	}
+	if s.BusyStarts > 0 {
+		s.BusyStarts--
+		fail(out, "LifecyclePolicyPreviewInProgressException")
+		return
+	}
 	s.PolicyTested = body.LifecyclePolicyText
 	if s.polls == nil {
 		s.polls = map[string]int{}
@@ -118,6 +125,11 @@ func (s *Server) startPreview(out http.ResponseWriter, body request) {
 func (s *Server) getPreview(out http.ResponseWriter, body request) {
 	s.polls[body.RepositoryName]++
 	if s.polls[body.RepositoryName] == 1 {
+		reply(out, map[string]any{"status": "IN_PROGRESS"})
+		return
+	}
+	if s.polls[body.RepositoryName] > 2 && s.Restarts > 0 {
+		s.Restarts--
 		reply(out, map[string]any{"status": "IN_PROGRESS"})
 		return
 	}

@@ -48,7 +48,8 @@ func (f Finding) AtRisk() bool {
 	return f.Status != Kept && f.Need != inuse.Rollback
 }
 
-// Failure is a repository that could not be checked.
+// Failure is a repository that could not be checked in full. Its images that are already lost are
+// still among the findings.
 type Failure struct {
 	Repo images.Repo
 	Err  error
@@ -80,8 +81,8 @@ type Checker struct {
 	Repository string // check only this repository; empty means all
 }
 
-// Run checks every repository the cluster uses. A repository that cannot be checked becomes a
-// Failure and does not stop the others.
+// Run checks every repository the cluster uses. A repository that cannot be checked in full
+// becomes a Failure and does not stop the others.
 func (c *Checker) Run(ctx context.Context) (Report, error) {
 	uses, err := c.Cluster.All(ctx)
 	if err != nil {
@@ -104,7 +105,7 @@ func (c *Checker) Run(ctx context.Context) (Report, error) {
 			return nil
 		})
 	}
-	group.Wait()
+	_ = group.Wait() // a task never returns an error; it reports a Failure
 	close(results)
 
 	report := Report{Repositories: len(byRepo)}
@@ -126,9 +127,14 @@ func (c *Checker) checkRepository(ctx context.Context, repo images.Repo, uses []
 	}
 	removals, err := c.Registry.Preview(ctx, repo, c.Policy)
 	if err != nil {
-		return Report{Failures: []Failure{{Repo: repo, Err: err}}}
+		return Report{Findings: alreadyLost(uses, held), Failures: []Failure{{Repo: repo, Err: err}}}
 	}
 	return Report{Findings: judge(uses, held, removals)}
+}
+
+// alreadyLost returns what is known without a preview: the images that cannot be pulled now.
+func alreadyLost(uses []inuse.Use, held []images.Image) []Finding {
+	return slices.DeleteFunc(judge(uses, held, nil), func(finding Finding) bool { return finding.Status == Kept })
 }
 
 // judge turns the uses of one repository into one finding per image. The most urgent use of an
@@ -189,7 +195,7 @@ func tagMoved(ref images.Ref, held []images.Image) bool {
 }
 
 // sort puts what breaks first on top, so two runs over the same cluster print the same.
-func (r *Report) sort() {
+func (r Report) sort() {
 	slices.SortFunc(r.Findings, func(a, b Finding) int {
 		return cmp.Or(
 			cmp.Compare(a.Need, b.Need),

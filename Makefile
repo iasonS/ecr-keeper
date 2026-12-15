@@ -12,7 +12,7 @@ test:
 build:
 	GOOS=$(HOST_OS) GOARCH=$(HOST_ARCH) $(GO) go build -buildvcs=false -trimpath -o bin/ecr-keeper ./cmd/ecr-keeper
 
-# needs go, kind, kubectl, helm and curl on this machine
+# needs docker, kind, kubectl, helm, go and curl on this machine
 e2e:
 	test/e2e/run.sh
 

@@ -72,24 +72,28 @@ func TestWhatHappensToAnImage(t *testing.T) {
 		removals map[string]registry.Removal
 		want     string
 	}{
-		"kept":     {[]images.Image{{Digest: first, Tags: []string{"v1"}}}, nil, "kept"},
-		"gone":     {nil, nil, "not in ECR"},
-		"archived": {[]images.Image{{Digest: first, Archived: true}}, nil, "in the archive, cannot be pulled"},
+		"kept":     {held: []images.Image{{Digest: first, Tags: []string{"v1"}}}, want: "kept"},
+		"gone":     {want: "not in ECR"},
+		"archived": {held: []images.Image{{Digest: first, Archived: true}}, want: "in the archive, cannot be pulled"},
 		"expires": {
-			[]images.Image{{Digest: first, Tags: []string{"v1"}}}, map[string]registry.Removal{first: {Rule: 2}},
-			"deleted within a day by rule 2",
+			held:     []images.Image{{Digest: first, Tags: []string{"v1"}}},
+			removals: map[string]registry.Removal{first: {Rule: 2}},
+			want:     "deleted within a day by rule 2",
 		},
 		"archives": {
-			[]images.Image{{Digest: first, Tags: []string{"v1"}}}, map[string]registry.Removal{first: {Rule: 3, Archive: true}},
-			"archived within a day by rule 3",
+			held:     []images.Image{{Digest: first, Tags: []string{"v1"}}},
+			removals: map[string]registry.Removal{first: {Rule: 3, Archive: true}},
+			want:     "archived within a day by rule 3",
 		},
 		"another image expires": {
-			[]images.Image{{Digest: first, Tags: []string{"v1"}}, {Digest: second}}, map[string]registry.Removal{second: {Rule: 1}},
-			"kept",
+			held:     []images.Image{{Digest: first, Tags: []string{"v1"}}, {Digest: second}},
+			removals: map[string]registry.Removal{second: {Rule: 1}},
+			want:     "kept",
 		},
 		"the tag moved and the old image expires": {
-			[]images.Image{{Digest: first}, {Digest: second, Tags: []string{"v1"}}}, map[string]registry.Removal{first: {Rule: 1}},
-			"deleted within a day by rule 1; a restart pulls another image, the tag moved",
+			held:     []images.Image{{Digest: first}, {Digest: second, Tags: []string{"v1"}}},
+			removals: map[string]registry.Removal{first: {Rule: 1}},
+			want:     "deleted within a day by rule 1; a restart pulls another image, the tag moved",
 		},
 	}
 	for name, test := range tests {
@@ -161,11 +165,23 @@ running     api:v1 (aaaaaaaaaaaa)   deleted within a day by rule 2   pod web/api
 scheduled   report:v1               not in ECR                       cronjob web/report
 rollback    api:v0                  not in ECR                       replicaset web/api-old
 
-could not check secret: access denied
+could not check secret in full: access denied
 4 images in 4 repositories: 2 at risk, 1 old versions without their image, 1 kept
 `
 	if out.String() != want {
 		t.Fatalf("got\n%s\nwant\n%s", out.String(), want)
+	}
+}
+
+func TestFailedPreviewStillReportsWhatIsGone(t *testing.T) {
+	report := run(t, Checker{
+		Cluster: fakeCluster{running("api", "v1", first, "web/api-1"), running("api", "v2", second, "web/api-2")},
+		Registry: &fakeRegistry{
+			images: map[string][]images.Image{"api": {{Digest: second, Tags: []string{"v2"}}}}, broken: "api",
+		},
+	})
+	if len(report.Failures) != 1 || len(report.Findings) != 1 || report.Findings[0].Status != Gone {
+		t.Fatalf("got %+v, want one failure and the gone image api:v1", report)
 	}
 }
 

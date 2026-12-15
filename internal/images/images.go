@@ -13,8 +13,8 @@ type Repo struct {
 	Name    string
 }
 
-// Ref is one image in an ECR repository. A name such as api:v1 gives a tag, a name such as
-// api@sha256:... gives a digest, and a running container gives both.
+// Ref is one image in an ECR repository. The name api:v1 gives a tag and api@sha256:... gives a
+// digest. A container that runs api:v1 gives both: the tag it asked for and what it got.
 type Ref struct {
 	Repo   Repo
 	Tag    string
@@ -29,7 +29,7 @@ type Image struct {
 }
 
 var ecrName = regexp.MustCompile(
-	`^(\d{12})\.dkr[.-]ecr\.([a-z0-9-]+)\.(?:amazonaws\.com(?:\.cn)?|on\.aws)/([^@:]+)(?::([^@]+))?(?:@(sha256:[0-9a-f]+))?$`)
+	`^(\d{12})\.dkr[.-]ecr(?:-fips)?\.([a-z0-9-]+)\.(?:amazonaws\.com(?:\.cn)?|on\.aws)/([^@:]+)(?::([^@]+))?(?:@(sha256:[0-9a-f]+))?$`)
 
 // ParseName reads an image name as a pod spec writes it. It reports false for an image that
 // is not in ECR.
@@ -43,7 +43,9 @@ func ParseName(name string) (Ref, bool) {
 		Tag:    match[4],
 		Digest: match[5],
 	}
-	if ref.Tag == "" && ref.Digest == "" {
+	if ref.Digest != "" {
+		ref.Tag = "" // in api:v1@sha256:... the digest decides what is pulled
+	} else if ref.Tag == "" {
 		ref.Tag = "latest"
 	}
 	return ref, true

@@ -9,19 +9,6 @@ import (
 	"github.com/iasonS/ecr-keeper/internal/images"
 )
 
-// Need says why a cluster needs an image. A lower value is more urgent.
-type Need int
-
-const (
-	Running   Need = iota // a pod runs it now
-	Scheduled             // a workload starts its next pod from it, such as a CronJob
-	Rollback              // only an older version of a Deployment uses it
-)
-
-func (n Need) String() string {
-	return [...]string{"running", "scheduled", "rollback"}[n]
-}
-
 // Use is one place in the cluster that needs an image.
 type Use struct {
 	Ref  images.Ref

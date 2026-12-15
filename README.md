@@ -59,14 +59,16 @@ This repeats the check every hour and serves the result on `/metrics`. Set
 | --- | --- |
 | `ecr_keeper_image_at_risk{region,repository,image,status,need}` | 1 for each image at risk |
 | `ecr_keeper_images{status,need}` | number of images; `status` is `gone`, `archived`, `expires`, `archives` or `kept` |
-| `ecr_keeper_repositories_failed` | repositories the last check could not read |
+| `ecr_keeper_repositories_failed` | repositories the last check could not read in full |
 | `ecr_keeper_last_check_timestamp_seconds` | when the last check finished |
 
 Alert on the first one, and on the check itself not working:
 
     ecr_keeper_image_at_risk == 1
     ecr_keeper_repositories_failed > 0
-    time() - ecr_keeper_last_check_timestamp_seconds > 3 * 3600
+    time() - ecr_keeper_last_check_timestamp_seconds > 3 * 3600     # with for: 15m
+
+The last one needs `for: 15m`, because the metric is 0 until the first check is done.
 
 ## Let ECR keep running images
 
@@ -116,13 +118,18 @@ starts a dry run and deletes nothing.
 
 ## Limits
 
-- The preview shows what the next lifecycle run removes, about a day ahead. It does not predict
-  what later pushes will push out.
+- The preview shows images that already meet a rule. ECR removes them within 24 hours, so the
+  warning comes at most a day ahead and sometimes later than that. It does not predict what later
+  pushes will push out.
+- A Deployment scaled to 0 and a suspended CronJob count as scheduled: they could not start again.
 - It sees the images Kubernetes objects name. Images that only Git names, or that a custom resource
   starts pods from later, are not seen until a pod runs.
 - StatefulSets and DaemonSets are checked for their current version only, not for older ones.
-- ECR runs one preview per repository at a time. A check that meets another preview reports the
-  repository as not checked.
+- ECR holds one preview per repository at a time. ecr-keeper waits up to 5 minutes for another
+  caller's preview. If someone tests a different policy at the same moment, the result can be that
+  policy's; the next check corrects it.
+- Each check reads all pods and workloads at once. Raise `watch.resources.limits.memory` on a very
+  large cluster.
 
 ## Build and test
 
@@ -132,4 +139,4 @@ Go runs in Docker for these:
     make test     # go vet, go test and helm lint
 
 `make e2e` installs the chart in a throwaway kind cluster and checks the result of all three
-commands against a fake ECR API. It needs go, kind, kubectl and helm on your machine.
+commands against a fake ECR API. It needs docker, kind, kubectl, helm, go and curl on your machine.

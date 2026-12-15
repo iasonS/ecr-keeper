@@ -21,7 +21,7 @@ func (r Report) Print(out io.Writer) {
 		printTable(out, lost)
 	}
 	for _, failure := range r.Failures {
-		fmt.Fprintf(out, "could not check %s: %v\n", failure.Repo.Name, failure.Err)
+		fmt.Fprintf(out, "could not check %s in full: %v\n", failure.Repo.Name, failure.Err)
 	}
 	fmt.Fprintf(out, "%d images in %d repositories: %d at risk, %d old versions without their image, %d kept\n",
 		len(r.Findings), r.Repositories, r.AtRisk(), len(lost)-r.AtRisk(), len(r.Findings)-len(lost))
@@ -37,24 +37,32 @@ func printTable(out io.Writer, findings []Finding) {
 	fmt.Fprintln(out)
 }
 
-// Image is the image's name, with the start of its digest when a pod reported one.
+// Image is the image's name with its tag and the start of its digest, as far as they are known.
 func (f Finding) Image() string {
-	hex := strings.TrimPrefix(f.Ref.Digest, "sha256:")
-	if hex == "" || f.Ref.Tag == "" {
-		return f.Ref.String()
+	name := f.Ref.Repo.Name
+	if f.Ref.Tag != "" {
+		name += ":" + f.Ref.Tag
 	}
-	return f.Ref.String() + " (" + hex[:min(12, len(hex))] + ")"
+	if f.Ref.Digest == "" {
+		return name
+	}
+	hex := strings.TrimPrefix(f.Ref.Digest, "sha256:")
+	return name + " (" + hex[:min(12, len(hex))] + ")"
 }
 
 // Outcome says in words what happens to the image.
 func (f Finding) Outcome() string {
-	text := map[Status]string{
-		Gone:     "not in ECR",
-		Archived: "in the archive, cannot be pulled",
-		Expires:  fmt.Sprintf("deleted within a day by rule %d", f.Rule),
-		Archives: fmt.Sprintf("archived within a day by rule %d", f.Rule),
-		Kept:     "kept",
-	}[f.Status]
+	text := string(f.Status)
+	switch f.Status {
+	case Gone:
+		text = "not in ECR"
+	case Archived:
+		text = "in the archive, cannot be pulled"
+	case Expires:
+		text = fmt.Sprintf("deleted within a day by rule %d", f.Rule)
+	case Archives:
+		text = fmt.Sprintf("archived within a day by rule %d", f.Rule)
+	}
 	if f.TagMoved {
 		text += "; a restart pulls another image, the tag moved"
 	}

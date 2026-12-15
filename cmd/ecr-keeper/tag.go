@@ -11,13 +11,15 @@ import (
 )
 
 func runTag(ctx context.Context, args []string) error {
-	flags := flag.NewFlagSet("tag", flag.ExitOnError)
+	flags := flag.NewFlagSet("tag", flag.ContinueOnError)
 	cluster := flags.String("cluster", "", "name of this cluster, part of the marker tag (required)")
 	prefix := flags.String("prefix", "in-use-", "start of the marker tag")
 	mode := flags.String("mode", "report", "report only logs what would change; apply writes tags")
 	interval := flags.Duration("interval", 5*time.Minute, "time between rounds")
 	grace := flags.Duration("grace", 14*24*time.Hour, "how long a marker stays after its image stops running")
-	flags.Parse(args)
+	if err := parseFlags(flags, args); err != nil {
+		return err
+	}
 
 	if *cluster == "" {
 		return errors.New("--cluster is required")

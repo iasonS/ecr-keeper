@@ -4,7 +4,9 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -38,13 +40,14 @@ func main() {
 	defer stop()
 
 	err := run(ctx, os.Args[1:])
+	if err == nil || errors.Is(err, flag.ErrHelp) {
+		return
+	}
 	if errors.Is(err, errAtRisk) {
 		os.Exit(2)
 	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "ecr-keeper:", err)
-		os.Exit(1)
-	}
+	fmt.Fprintln(os.Stderr, "ecr-keeper:", err)
+	os.Exit(1)
 }
 
 func run(ctx context.Context, args []string) error {
@@ -68,21 +71,40 @@ func run(ctx context.Context, args []string) error {
 	return fmt.Errorf("unknown command %q\n\n%s", args[0], usageText)
 }
 
+// parseFlags returns a wrong flag as an error, so that it exits with 1 and not with the 2 that
+// means images at risk. --help prints the flags and returns flag.ErrHelp.
+func parseFlags(flags *flag.FlagSet, args []string) error {
+	flags.SetOutput(io.Discard)
+	err := flags.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		flags.SetOutput(os.Stdout)
+		flags.PrintDefaults()
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", flags.Name(), err)
+	}
+	if flags.NArg() > 0 {
+		return fmt.Errorf("%s: unexpected argument %q", flags.Name(), flags.Arg(0))
+	}
+	return nil
+}
+
 // connect uses the pod's service account in a cluster and the current kubeconfig context
 // outside one, with the default AWS credentials.
 func connect(ctx context.Context) (*inuse.Lister, *registry.ECR, error) {
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
 	kubeConfig, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, nil).ClientConfig()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("load kubeconfig: %w", err)
 	}
 	kube, err := kubernetes.NewForConfig(kubeConfig)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("create Kubernetes client: %w", err)
 	}
 	awsConfig, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("load AWS configuration: %w", err)
 	}
 	return &inuse.Lister{Client: kube}, &registry.ECR{Config: awsConfig}, nil
 }

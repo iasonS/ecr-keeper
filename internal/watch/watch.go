@@ -40,7 +40,7 @@ func New(checker Checker, metrics prometheus.Registerer) *Watcher {
 		}, []string{"region", "repository", "image", "status", "need"}),
 		failed: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "ecr_keeper_repositories_failed",
-			Help: "Repositories the last check could not read. Their images are in no other metric.",
+			Help: "Repositories the last check could not read in full. Of their images only the lost ones are in the other metrics.",
 		}),
 		lastCheck: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "ecr_keeper_last_check_timestamp_seconds",
@@ -51,12 +51,15 @@ func New(checker Checker, metrics prometheus.Registerer) *Watcher {
 	return w
 }
 
-// Run checks now and then once per interval, until the context ends.
+// Run checks now and then once per interval, until the context ends. A check that takes longer
+// than the interval is given up, so a stuck call cannot stop the watch.
 func (w *Watcher) Run(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		w.checkOnce(ctx)
+		checkCtx, cancel := context.WithTimeout(ctx, interval)
+		w.checkOnce(checkCtx)
+		cancel()
 		select {
 		case <-ctx.Done():
 			return
@@ -79,7 +82,7 @@ func (w *Watcher) checkOnce(ctx context.Context) {
 func (w *Watcher) publish(report check.Report) {
 	w.images.Reset()
 	for _, status := range check.Statuses {
-		for _, need := range []inuse.Need{inuse.Running, inuse.Scheduled, inuse.Rollback} {
+		for _, need := range inuse.Needs {
 			w.images.WithLabelValues(string(status), need.String()).Set(0)
 		}
 	}

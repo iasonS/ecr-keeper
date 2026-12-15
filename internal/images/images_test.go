@@ -15,11 +15,13 @@ func TestParseName(t *testing.T) {
 		name string
 		want Ref
 	}{
-		"tag":                {registry + "/team/api:v1", Ref{Repo: repo, Tag: "v1"}},
-		"digest":             {registry + "/team/api@" + digest, Ref{Repo: repo, Digest: digest}},
-		"tag and digest":     {registry + "/team/api:v1@" + digest, Ref{Repo: repo, Tag: "v1", Digest: digest}},
-		"neither":            {registry + "/team/api", Ref{Repo: repo, Tag: "latest"}},
-		"dual-stack address": {"123456789012.dkr-ecr.eu-west-1.on.aws/team/api:v1", Ref{Repo: repo, Tag: "v1"}},
+		"tag":             {name: registry + "/team/api:v1", want: Ref{Repo: repo, Tag: "v1"}},
+		"digest":          {name: registry + "/team/api@" + digest, want: Ref{Repo: repo, Digest: digest}},
+		"digest wins":     {name: registry + "/team/api:v1@" + digest, want: Ref{Repo: repo, Digest: digest}},
+		"neither":         {name: registry + "/team/api", want: Ref{Repo: repo, Tag: "latest"}},
+		"dual-stack":      {name: "123456789012.dkr-ecr.eu-west-1.on.aws/team/api:v1", want: Ref{Repo: repo, Tag: "v1"}},
+		"FIPS":            {name: "123456789012.dkr.ecr-fips.eu-west-1.amazonaws.com/team/api:v1", want: Ref{Repo: repo, Tag: "v1"}},
+		"FIPS dual-stack": {name: "123456789012.dkr-ecr-fips.eu-west-1.on.aws/team/api:v1", want: Ref{Repo: repo, Tag: "v1"}},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {

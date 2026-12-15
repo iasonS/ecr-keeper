@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
@@ -16,6 +17,8 @@ import (
 // ECR talks to ECR in whichever region a repository is in.
 type ECR struct {
 	Config aws.Config
+
+	poll time.Duration // between looks at a running preview; 0 means defaultPoll
 }
 
 func (e *ECR) client(repo images.Repo) *ecr.Client {
@@ -31,8 +34,7 @@ func (e *ECR) List(ctx context.Context, repo images.Repo) ([]images.Image, error
 // exist has no images.
 func (e *ECR) ListWithArchived(ctx context.Context, repo images.Repo) ([]images.Image, error) {
 	found, err := e.list(ctx, repo, types.ImageStatusFilterAny)
-	var noRepository *types.RepositoryNotFoundException
-	if errors.As(err, &noRepository) {
+	if _, missing := errors.AsType[*types.RepositoryNotFoundException](err); missing {
 		return nil, nil
 	}
 	return found, err
