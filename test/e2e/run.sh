@@ -122,7 +122,7 @@ for _ in $(seq 30); do
 done
 expect "$metrics" '^ecr_keeper_images\{need="running",status="expires"\} 1$'
 expect "$metrics" '^ecr_keeper_images\{need="scheduled",status="gone"\} 1$'
-expect "$metrics" '^ecr_keeper_image_at_risk\{image="api:v1 \([0-9a-f]{12}\)",need="running",region="eu-west-1",repository="api",status="expires"\} 1$'
+expect "$metrics" '^ecr_keeper_image_at_risk\{account="123456789012",image="api:v1 \([0-9a-f]{12}\)",need="running",region="eu-west-1",repository="api",status="expires"\} 1$'
 expect "$metrics" '^ecr_keeper_repositories_failed 0$'
 expect "$(curl -fsS $FAKE_ECR)" "\"digest\":\"$api\",\"tags\":\[\"v1\"\]"
 

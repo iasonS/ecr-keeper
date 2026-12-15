@@ -37,8 +37,8 @@ Running and scheduled images that ECR does not keep are at risk. The exit code i
 nothing is at risk, 2 when something is, and 1 when the check itself failed, so it can run in a
 pipeline.
 
-When a tag such as `prod` moved to a newer image, the line says so: a restarted pod then starts,
-but with another version than the one that runs now.
+When ECR loses an image whose tag, such as `prod`, has moved to a newer one, the line says so: a
+restarted pod then starts, but with another version than the one that runs now.
 
 ## Test a new lifecycle policy
 
@@ -57,7 +57,7 @@ This repeats the check every hour and serves the result on `/metrics`. Set
 
 | Metric | Meaning |
 | --- | --- |
-| `ecr_keeper_image_at_risk{region,repository,image,status,need}` | 1 for each image at risk |
+| `ecr_keeper_image_at_risk{account,region,repository,image,status,need}` | 1 for each image at risk |
 | `ecr_keeper_images{status,need}` | number of images; `status` is `gone`, `archived`, `expires`, `archives` or `kept` |
 | `ecr_keeper_repositories_failed` | repositories the last check could not read in full |
 | `ecr_keeper_repositories_skipped` | repositories in other AWS accounts that it may not read |
@@ -68,8 +68,10 @@ Alert on the first one, and on the check itself not working:
     ecr_keeper_image_at_risk == 1
     ecr_keeper_repositories_failed > 0
     time() - ecr_keeper_last_check_timestamp_seconds > 3 * 3600     # with for: 15m
+    absent(ecr_keeper_last_check_timestamp_seconds)                 # with for: 15m
 
-The last one needs `for: 15m`, because the metric is 0 until the first check is done.
+The last two need `for: 15m`: the metric is 0 until the first check is done, and missing while the
+pod restarts.
 
 ## Let ECR keep running images
 

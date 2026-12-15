@@ -30,7 +30,7 @@ func TestMetricsFollowTheLastCheck(t *testing.T) {
 	const atRisk = "# HELP ecr_keeper_image_at_risk 1 for each image the cluster may not be able to start again.\n" +
 		"# TYPE ecr_keeper_image_at_risk gauge\n"
 	const apiExpires = atRisk +
-		`ecr_keeper_image_at_risk{image="api:v1",need="running",region="eu-west-1",repository="api",status="expires"} 1` + "\n"
+		`ecr_keeper_image_at_risk{account="123456789012",image="api:v1",need="running",region="eu-west-1",repository="api",status="expires"} 1` + "\n"
 
 	checker := &fakeChecker{report: check.Report{
 		Findings: []check.Finding{
@@ -63,7 +63,20 @@ func TestMetricsFollowTheLastCheck(t *testing.T) {
 	watcher.checkOnce(context.Background())
 	expectAtRisk(apiExpires)
 
-	checker.err, checker.report = nil, check.Report{Findings: []check.Finding{finding("api", check.Kept, inuse.Running)}}
+	// The repository cannot be checked: the same.
+	api := checker.report.Findings[0].Ref.Repo
+	checker.err, checker.report = nil, check.Report{Failures: []check.Failure{{Repo: api, Err: errors.New("throttled")}}}
+	watcher.checkOnce(context.Background())
+	expectAtRisk(apiExpires)
+
+	// watch is stopped in the middle of a check: the half report is not published.
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	checker.report = check.Report{}
+	watcher.checkOnce(stopped)
+	expectAtRisk(apiExpires)
+
+	checker.report = check.Report{Findings: []check.Finding{finding("api", check.Kept, inuse.Running)}}
 	watcher.checkOnce(context.Background())
 	if got := testutil.CollectAndCount(watcher.atRisk); got != 0 {
 		t.Errorf("images at risk after the fix: got %d, want 0", got)

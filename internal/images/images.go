@@ -1,10 +1,7 @@
 // Package images reads ECR image references out of what a cluster reports.
 package images
 
-import (
-	"regexp"
-	"strings"
-)
+import "regexp"
 
 // Repo is one ECR repository.
 type Repo struct {
@@ -58,8 +55,10 @@ func ParseContainer(name, imageID string) (Ref, bool) {
 	if !found {
 		return Ref{}, false
 	}
-	if at := strings.LastIndex(imageID, "@sha256:"); at >= 0 {
-		ref.Digest = imageID[at+1:]
+	// A node that holds the same image from two repositories may report the other one, whose
+	// digest can differ. Then only the tag is known.
+	if running, found := ParseName(imageID); found && running.Repo == ref.Repo && running.Digest != "" {
+		ref.Digest = running.Digest
 	}
 	return ref, true
 }

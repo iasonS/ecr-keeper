@@ -3,7 +3,9 @@ package watch
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -25,6 +27,8 @@ type Watcher struct {
 	failed    prometheus.Gauge
 	skipped   prometheus.Gauge
 	lastCheck prometheus.Gauge
+
+	lastAtRisk []check.Finding
 }
 
 // New returns a Watcher whose metrics are in the given registry.
@@ -38,10 +42,10 @@ func New(checker Checker, metrics prometheus.Registerer) *Watcher {
 		atRisk: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "ecr_keeper_image_at_risk",
 			Help: "1 for each image the cluster may not be able to start again.",
-		}, []string{"region", "repository", "image", "status", "need"}),
+		}, []string{"account", "region", "repository", "image", "status", "need"}),
 		failed: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "ecr_keeper_repositories_failed",
-			Help: "Repositories the last check could not read in full. Of their images only the lost ones are in the other metrics.",
+			Help: "Repositories the last check could not read in full. Their images at risk stay as the check before found them.",
 		}),
 		skipped: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "ecr_keeper_repositories_skipped",
@@ -73,11 +77,15 @@ func (w *Watcher) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// checkOnce leaves the metrics as they were when the cluster cannot be read.
+// checkOnce leaves the metrics as they were when the cluster cannot be read, or when watch is
+// stopped in the middle of a check.
 func (w *Watcher) checkOnce(ctx context.Context) {
 	report, err := w.checker.Run(ctx)
 	if err != nil {
 		slog.Error("check failed", "error", err)
+		return
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
 	w.publish(report)
@@ -91,17 +99,38 @@ func (w *Watcher) publish(report check.Report) {
 			w.images.WithLabelValues(string(status), need.String()).Set(0)
 		}
 	}
-	w.atRisk.Reset()
 	for _, finding := range report.Findings {
-		status, need := string(finding.Status), finding.Need.String()
-		w.images.WithLabelValues(status, need).Inc()
-		if finding.AtRisk() {
-			w.atRisk.WithLabelValues(finding.Ref.Repo.Region, finding.Ref.Repo.Name, finding.Image(), status, need).Set(1)
-		}
+		w.images.WithLabelValues(string(finding.Status), finding.Need.String()).Inc()
+	}
+
+	w.lastAtRisk = atRisk(report, w.lastAtRisk)
+	w.atRisk.Reset()
+	for _, finding := range w.lastAtRisk {
+		repo := finding.Ref.Repo
+		w.atRisk.WithLabelValues(repo.Account, repo.Region, repo.Name, finding.Image(), string(finding.Status), finding.Need.String()).Set(1)
 	}
 	w.failed.Set(float64(len(report.Failures)))
 	w.skipped.Set(float64(len(report.Skipped)))
 	w.lastCheck.SetToCurrentTime()
+}
+
+// atRisk returns the images at risk now. For a repository that could not be checked it keeps
+// what the last check found, so that a failed check does not end an alert.
+func atRisk(report check.Report, last []check.Finding) []check.Finding {
+	var found []check.Finding
+	for _, finding := range report.Findings {
+		if finding.AtRisk() {
+			found = append(found, finding)
+		}
+	}
+	for _, finding := range last {
+		failed := slices.ContainsFunc(report.Failures, func(failure check.Failure) bool { return failure.Repo == finding.Ref.Repo })
+		seen := slices.ContainsFunc(found, func(now check.Finding) bool { return now.Ref == finding.Ref })
+		if failed && !seen {
+			found = append(found, finding)
+		}
+	}
+	return found
 }
 
 func logReport(report check.Report) {

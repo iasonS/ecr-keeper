@@ -42,9 +42,8 @@ type Finding struct {
 	UsedBy   []string   // everything with that need
 }
 
-// AtRisk says that the cluster may not be able to start what it runs now again: the pull fails,
-// or a moved tag brings another version. An old version that can no longer be rolled back to
-// is reported, but is not at risk.
+// AtRisk says that ECR lost or is about to lose an image the cluster runs or starts next. An old
+// version that can no longer be rolled back to is reported, but is not at risk.
 func (f Finding) AtRisk() bool {
 	return f.Status != Kept && f.Need != inuse.Rollback
 }

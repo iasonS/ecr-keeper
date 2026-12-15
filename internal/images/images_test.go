@@ -50,6 +50,10 @@ func TestParseContainer(t *testing.T) {
 	if want := (Ref{Repo: repo, Tag: "v1"}); ref != want {
 		t.Fatalf("not pulled yet: got %+v, want %+v", ref, want)
 	}
+	ref, _ = ParseContainer(registry+"/team/api:v1", registry+"/team/api-canary@"+digest)
+	if want := (Ref{Repo: repo, Tag: "v1"}); ref != want {
+		t.Fatalf("image ID of another repository: got %+v, want %+v", ref, want)
+	}
 }
 
 func TestFindPrefersTheDigest(t *testing.T) {
