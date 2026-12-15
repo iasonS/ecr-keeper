@@ -19,7 +19,7 @@ type Pods interface {
 
 // Registry reads and writes tags in ECR.
 type Registry interface {
-	List(ctx context.Context, repo images.Repo) ([]plan.Image, error)
+	List(ctx context.Context, repo images.Repo) ([]images.Image, error)
 	AddTag(ctx context.Context, repo images.Repo, digest, tag string) error
 	RemoveTag(ctx context.Context, repo images.Repo, tag string) error
 }
@@ -96,13 +96,15 @@ func (k *Keeper) do(ctx context.Context, repo images.Repo, action plan.Action) e
 			return err
 		}
 		delete(k.lastSeen[repo], action.Digest)
+	case plan.OnlyTag:
+		// Left in place: ECR would delete the image with its last tag.
 	}
 	return nil
 }
 
 // startGraceOfUnknown gives a marked image that this process never saw running a grace
 // period that starts now.
-func (k *Keeper) startGraceOfUnknown(repo images.Repo, found []plan.Image, running map[string]bool, now time.Time) {
+func (k *Keeper) startGraceOfUnknown(repo images.Repo, found []images.Image, running map[string]bool, now time.Time) {
 	for _, image := range found {
 		if running[image.Digest] || !hasMarker(image, k.Marker) {
 			continue
@@ -134,6 +136,6 @@ func (k *Keeper) repos() []images.Repo {
 	return repos
 }
 
-func hasMarker(image plan.Image, marker string) bool {
+func hasMarker(image images.Image, marker string) bool {
 	return slices.Contains(image.Tags, plan.MarkerTag(marker, image.Digest))
 }

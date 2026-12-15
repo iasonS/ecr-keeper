@@ -1,0 +1,46 @@
+image:
+  repository: ghcr.io/iasons/ecr-keeper
+  tag: "" # the chart's appVersion when empty
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Checks the cluster's images and serves metrics. Changes nothing in ECR.
+watch:
+  interval: 1h
+  serviceAccount:
+    annotations: {} # for IRSA: eks.amazonaws.com/role-arn
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# Marks running images with an extra tag. Needs permission to push and delete images, so it
+# runs as its own Deployment with its own service account.
+tagging:
+  enabled: false
+  cluster: "" # required when enabled; part of the marker tag
+  mode: report # report only logs; apply writes tags
+  interval: 5m
+  grace: 336h
+  prefix: in-use-
+  serviceAccount:
+    annotations: {}
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+serviceMonitor:
+  enabled: false # needs the Prometheus operator
+  interval: 1m
+  labels: {}
+
+env: [] # extra environment variables for both Deployments
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

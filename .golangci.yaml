@@ -1,0 +1,35 @@
+version: "2"
+
+linters:
+  enable: # on top of the defaults: errcheck, govet, ineffassign, staticcheck, unused
+    - bodyclose
+    - errorlint
+    - exhaustive
+    - gocritic
+    - noctx
+    - predeclared
+    - revive
+    - usetesting
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    exhaustive:
+      default-signifies-exhaustive: true
+    gocritic:
+      enabled-checks:
+        - importShadow
+    revive:
+      rules:
+        - name: indent-error-flow
+        - name: receiver-naming
+        - name: superfluous-else
+        - name: var-naming
+    staticcheck:
+      checks: [all, -ST1000, -ST1020, -ST1021, -ST1022] # no forced doc comments
+
+formatters:
+  enable:
+    - gofmt
