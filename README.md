@@ -60,6 +60,7 @@ This repeats the check every hour and serves the result on `/metrics`. Set
 | `ecr_keeper_image_at_risk{region,repository,image,status,need}` | 1 for each image at risk |
 | `ecr_keeper_images{status,need}` | number of images; `status` is `gone`, `archived`, `expires`, `archives` or `kept` |
 | `ecr_keeper_repositories_failed` | repositories the last check could not read in full |
+| `ecr_keeper_repositories_skipped` | repositories in other AWS accounts that it may not read |
 | `ecr_keeper_last_check_timestamp_seconds` | when the last check finished |
 
 Alert on the first one, and on the check itself not working:
@@ -118,6 +119,8 @@ starts a dry run and deletes nothing.
 
 ## Limits
 
+- Repositories in another AWS account that denies access are skipped and counted, not checked. Every
+  EKS cluster has some, because AWS serves the cluster's add-ons from its own registry.
 - The preview shows images that already meet a rule. ECR removes them within 24 hours, so the
   warning comes at most a day ahead and sometimes later than that. It does not predict what later
   pushes will push out.

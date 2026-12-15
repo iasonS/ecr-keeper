@@ -2,6 +2,7 @@ package registry
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"reflect"
 	"testing"
@@ -19,7 +20,7 @@ var repo = images.Repo{Account: "123456789012", Region: "eu-west-1", Name: "api"
 func connect(t *testing.T, fake *fakeecr.Server) *ECR {
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
-	return &ECR{Config: aws.Config{
+	return &ECR{Account: repo.Account, Config: aws.Config{
 		BaseEndpoint: aws.String(server.URL),
 		Credentials:  credentials.NewStaticCredentialsProvider("test", "test", ""),
 	}, poll: time.Millisecond}
@@ -51,6 +52,19 @@ func TestMissingRepositoryHasNoImages(t *testing.T) {
 	found, err := connect(t, &fakeecr.Server{}).ListWithArchived(context.Background(), repo)
 	if err != nil || found != nil {
 		t.Fatalf("got %+v and error %v, want nothing", found, err)
+	}
+}
+
+func TestOnlyRepositoriesOfOtherAccountsAreNotOurs(t *testing.T) {
+	ecr := connect(t, &fakeecr.Server{Denied: map[string]bool{"api": true}})
+
+	_, err := ecr.ListWithArchived(t.Context(), images.Repo{Account: "602401143452", Region: "eu-west-1", Name: "api"})
+	if !errors.Is(err, ErrNotOurs) {
+		t.Errorf("another account: got %v, want ErrNotOurs", err)
+	}
+	_, err = ecr.ListWithArchived(t.Context(), repo)
+	if err == nil || errors.Is(err, ErrNotOurs) {
+		t.Errorf("our own account: got %v, want a failure about the missing permission", err)
 	}
 }
 

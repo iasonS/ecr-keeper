@@ -11,7 +11,9 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 
@@ -115,5 +117,9 @@ func connect(ctx context.Context) (*inuse.Lister, *registry.ECR, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("load AWS configuration: %w", err)
 	}
-	return &inuse.Lister{Client: kube}, &registry.ECR{Config: awsConfig}, nil
+	identity, err := sts.NewFromConfig(awsConfig).GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})
+	if err != nil {
+		return nil, nil, fmt.Errorf("read AWS identity: %w", err)
+	}
+	return &inuse.Lister{Client: kube}, &registry.ECR{Config: awsConfig, Account: aws.ToString(identity.Account)}, nil
 }

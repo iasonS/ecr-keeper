@@ -4,6 +4,7 @@ package check
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -59,6 +60,7 @@ type Failure struct {
 type Report struct {
 	Findings     []Finding
 	Failures     []Failure
+	Skipped      []images.Repo // in another account that does not let us read them
 	Repositories int
 }
 
@@ -112,6 +114,7 @@ func (c *Checker) Run(ctx context.Context) (Report, error) {
 	for result := range results {
 		report.Findings = append(report.Findings, result.Findings...)
 		report.Failures = append(report.Failures, result.Failures...)
+		report.Skipped = append(report.Skipped, result.Skipped...)
 	}
 	report.sort()
 	return report, nil
@@ -119,6 +122,9 @@ func (c *Checker) Run(ctx context.Context) (Report, error) {
 
 func (c *Checker) checkRepository(ctx context.Context, repo images.Repo, uses []inuse.Use) Report {
 	held, err := c.Registry.ListWithArchived(ctx, repo)
+	if errors.Is(err, registry.ErrNotOurs) {
+		return Report{Skipped: []images.Repo{repo}}
+	}
 	if err != nil {
 		return Report{Failures: []Failure{{Repo: repo, Err: err}}}
 	}

@@ -10,13 +10,15 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/ecr/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/iasonS/ecr-keeper/internal/images"
 )
 
 // ECR talks to ECR in whichever region a repository is in.
 type ECR struct {
-	Config aws.Config
+	Config  aws.Config
+	Account string // the AWS account the credentials belong to
 
 	poll time.Duration // between looks at a running preview; 0 means defaultPoll
 }
@@ -30,6 +32,10 @@ func (e *ECR) List(ctx context.Context, repo images.Repo) ([]images.Image, error
 	return e.list(ctx, repo, types.ImageStatusFilterActive)
 }
 
+// ErrNotOurs means a repository belongs to another AWS account that does not let us read it.
+// Every EKS cluster has some: its add-ons come from AWS's own registry.
+var ErrNotOurs = errors.New("repository of another account, not readable")
+
 // ListWithArchived also returns the images in archive storage. A repository that does not
 // exist has no images.
 func (e *ECR) ListWithArchived(ctx context.Context, repo images.Repo) ([]images.Image, error) {
@@ -37,7 +43,18 @@ func (e *ECR) ListWithArchived(ctx context.Context, repo images.Repo) ([]images.
 	if _, missing := errors.AsType[*types.RepositoryNotFoundException](err); missing {
 		return nil, nil
 	}
+	if repo.Account != e.Account && errorCode(err) == "AccessDeniedException" {
+		return nil, ErrNotOurs
+	}
 	return found, err
+}
+
+// errorCode is the code of an error that AWS answered with, or empty for any other error.
+func errorCode(err error) string {
+	if answer, found := errors.AsType[smithy.APIError](err); found {
+		return answer.ErrorCode()
+	}
+	return ""
 }
 
 func (e *ECR) list(ctx context.Context, repo images.Repo, status types.ImageStatusFilter) ([]images.Image, error) {

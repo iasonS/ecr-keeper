@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/aws/smithy-go"
+
 	"github.com/iasonS/ecr-keeper/internal/images"
 	"github.com/iasonS/ecr-keeper/internal/inuse"
 	"github.com/iasonS/ecr-keeper/internal/registry"
@@ -44,6 +46,9 @@ type fakeRegistry struct {
 }
 
 func (f *fakeRegistry) ListWithArchived(_ context.Context, repo images.Repo) ([]images.Image, error) {
+	if repo.Account == "602401143452" {
+		return nil, registry.ErrNotOurs
+	}
 	return f.images[repo.Name], nil
 }
 
@@ -182,6 +187,31 @@ func TestFailedPreviewStillReportsWhatIsGone(t *testing.T) {
 	})
 	if len(report.Failures) != 1 || len(report.Findings) != 1 || report.Findings[0].Status != Gone {
 		t.Fatalf("got %+v, want one failure and the gone image api:v1", report)
+	}
+}
+
+func TestPrintGroupsWhatWasNotChecked(t *testing.T) {
+	denied := func(name string) Failure {
+		return Failure{Repo: repo(name), Err: &smithy.GenericAPIError{Code: "AccessDeniedException", Message: "not allowed on " + name}}
+	}
+	report := run(t, Checker{
+		Cluster: fakeCluster{{
+			Ref:  images.Ref{Repo: images.Repo{Account: "602401143452", Region: "eu-west-1", Name: "eks/coredns"}, Tag: "v1"},
+			Need: inuse.Running, By: "pod kube-system/coredns-1",
+		}},
+		Registry: &fakeRegistry{},
+	})
+	report.Failures = []Failure{denied("api"), denied("web"), {Repo: repo("slow"), Err: errors.New("timeout")}}
+
+	var out strings.Builder
+	report.Print(&out)
+	want := `skipped 1 repositories of account 602401143452, which this AWS identity may not read
+could not check api and 1 more in full: AccessDeniedException: not allowed on api
+could not check slow in full: timeout
+0 images in 1 repositories: 0 at risk, 0 old versions without their image, 0 kept
+`
+	if out.String() != want {
+		t.Fatalf("got\n%s\nwant\n%s", out.String(), want)
 	}
 }
 

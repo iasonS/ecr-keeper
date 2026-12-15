@@ -5,6 +5,7 @@ package fakeecr
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ type Image struct {
 type Server struct {
 	Repositories map[string][]Image
 	NoPolicy     map[string]bool // repositories without a lifecycle policy
+	Denied       map[string]bool // repositories that may not be read
 	PageSize     int             // images per page; 0 means all in one page
 	BusyStarts   int             // this many previews are refused because another one runs
 	Restarts     int             // this many completed previews are replaced by another caller's
@@ -56,9 +58,17 @@ func (s *Server) ServeHTTP(out http.ResponseWriter, in *http.Request) {
 		return
 	}
 
+	if in.Header.Get("X-Amz-Target") == "" {
+		replyIdentity(out)
+		return
+	}
 	var body request
 	if err := json.NewDecoder(in.Body).Decode(&body); err != nil {
 		fail(out, "InvalidParameterException")
+		return
+	}
+	if s.Denied[body.RepositoryName] {
+		fail(out, "AccessDeniedException")
 		return
 	}
 	if _, exists := s.Repositories[body.RepositoryName]; !exists {
@@ -83,6 +93,13 @@ func (s *Server) ServeHTTP(out http.ResponseWriter, in *http.Request) {
 	default:
 		fail(out, "UnsupportedCommandType")
 	}
+}
+
+// replyIdentity answers the one STS call, so that one address can stand in for all of AWS.
+func replyIdentity(out http.ResponseWriter) {
+	out.Header().Set("Content-Type", "text/xml")
+	_, _ = io.WriteString(out, `<GetCallerIdentityResponse><GetCallerIdentityResult>`+ // fails only when the client hung up
+		`<Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>`)
 }
 
 func (s *Server) describeImages(out http.ResponseWriter, body request) {

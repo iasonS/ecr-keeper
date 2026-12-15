@@ -23,6 +23,7 @@ type Watcher struct {
 	images    *prometheus.GaugeVec
 	atRisk    *prometheus.GaugeVec
 	failed    prometheus.Gauge
+	skipped   prometheus.Gauge
 	lastCheck prometheus.Gauge
 }
 
@@ -42,12 +43,16 @@ func New(checker Checker, metrics prometheus.Registerer) *Watcher {
 			Name: "ecr_keeper_repositories_failed",
 			Help: "Repositories the last check could not read in full. Of their images only the lost ones are in the other metrics.",
 		}),
+		skipped: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "ecr_keeper_repositories_skipped",
+			Help: "Repositories in other AWS accounts that this identity may not read, such as those of the EKS add-ons.",
+		}),
 		lastCheck: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "ecr_keeper_last_check_timestamp_seconds",
 			Help: "When the last check finished. It stops moving when the cluster cannot be read.",
 		}),
 	}
-	metrics.MustRegister(w.images, w.atRisk, w.failed, w.lastCheck)
+	metrics.MustRegister(w.images, w.atRisk, w.failed, w.skipped, w.lastCheck)
 	return w
 }
 
@@ -95,6 +100,7 @@ func (w *Watcher) publish(report check.Report) {
 		}
 	}
 	w.failed.Set(float64(len(report.Failures)))
+	w.skipped.Set(float64(len(report.Skipped)))
 	w.lastCheck.SetToCurrentTime()
 }
 
@@ -108,5 +114,6 @@ func logReport(report check.Report) {
 	for _, failure := range report.Failures {
 		slog.Error("could not check repository", "repository", failure.Repo.Name, "error", failure.Err)
 	}
-	slog.Info("checked", "repositories", report.Repositories, "images", len(report.Findings), "atRisk", report.AtRisk())
+	slog.Info("checked", "repositories", report.Repositories, "skipped", len(report.Skipped),
+		"images", len(report.Findings), "atRisk", report.AtRisk())
 }
