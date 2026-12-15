@@ -11,7 +11,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ecr/types"
 
 	"github.com/iasonS/ecr-keeper/internal/images"
-	"github.com/iasonS/ecr-keeper/internal/plan"
 )
 
 // ECR talks to ECR in whichever region a repository is in.
@@ -23,21 +22,42 @@ func (e *ECR) client(repo images.Repo) *ecr.Client {
 	return ecr.NewFromConfig(e.Config, func(options *ecr.Options) { options.Region = repo.Region })
 }
 
-// List returns every image of a repository with its tags.
-func (e *ECR) List(ctx context.Context, repo images.Repo) ([]plan.Image, error) {
+// List returns every image of a repository that can be pulled.
+func (e *ECR) List(ctx context.Context, repo images.Repo) ([]images.Image, error) {
+	return e.list(ctx, repo, types.ImageStatusFilterActive)
+}
+
+// ListWithArchived also returns the images in archive storage. A repository that does not
+// exist has no images.
+func (e *ECR) ListWithArchived(ctx context.Context, repo images.Repo) ([]images.Image, error) {
+	found, err := e.list(ctx, repo, types.ImageStatusFilterAny)
+	var noRepository *types.RepositoryNotFoundException
+	if errors.As(err, &noRepository) {
+		return nil, nil
+	}
+	return found, err
+}
+
+func (e *ECR) list(ctx context.Context, repo images.Repo, status types.ImageStatusFilter) ([]images.Image, error) {
 	pages := ecr.NewDescribeImagesPaginator(e.client(repo), &ecr.DescribeImagesInput{
 		RegistryId:     aws.String(repo.Account),
 		RepositoryName: aws.String(repo.Name),
+		Filter:         &types.DescribeImagesFilter{ImageStatus: status},
 	})
 
-	var found []plan.Image
+	var found []images.Image
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
 			return nil, err
 		}
 		for _, detail := range page.ImageDetails {
-			found = append(found, plan.Image{Digest: aws.ToString(detail.ImageDigest), Tags: detail.ImageTags})
+			found = append(found, images.Image{
+				Digest: aws.ToString(detail.ImageDigest),
+				Tags:   detail.ImageTags,
+				// An image on its way out of the archive cannot be pulled yet either.
+				Archived: detail.ImageStatus == types.ImageStatusArchived || detail.ImageStatus == types.ImageStatusActivating,
+			})
 		}
 	}
 	return found, nil

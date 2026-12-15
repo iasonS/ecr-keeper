@@ -2,23 +2,65 @@ package images
 
 import "testing"
 
-func TestParse(t *testing.T) {
-	const digest = "sha256:3f2a9c1b4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8"
-	const registry = "123456789012.dkr.ecr.eu-west-1.amazonaws.com"
+const (
+	digest   = "sha256:3f2a9c1b4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8"
+	other    = "sha256:aaaa9c1b4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8"
+	registry = "123456789012.dkr.ecr.eu-west-1.amazonaws.com"
+)
 
-	ref, found := Parse(registry+"/team/api:v1", registry+"/team/api@"+digest)
-	if !found {
-		t.Fatal("an ECR image with a digest was not recognised")
-	}
-	want := Ref{Repo: Repo{Account: "123456789012", Region: "eu-west-1", Name: "team/api"}, Digest: digest}
-	if ref != want {
-		t.Fatalf("got %+v, want %+v", ref, want)
-	}
+var repo = Repo{Account: "123456789012", Region: "eu-west-1", Name: "team/api"}
 
-	if _, found := Parse("nginx:1.27", "docker.io/library/nginx@"+digest); found {
-		t.Fatal("an image outside ECR was recognised")
+func TestParseName(t *testing.T) {
+	tests := map[string]struct {
+		name string
+		want Ref
+	}{
+		"tag":                {registry + "/team/api:v1", Ref{Repo: repo, Tag: "v1"}},
+		"digest":             {registry + "/team/api@" + digest, Ref{Repo: repo, Digest: digest}},
+		"tag and digest":     {registry + "/team/api:v1@" + digest, Ref{Repo: repo, Tag: "v1", Digest: digest}},
+		"neither":            {registry + "/team/api", Ref{Repo: repo, Tag: "latest"}},
+		"dual-stack address": {"123456789012.dkr-ecr.eu-west-1.on.aws/team/api:v1", Ref{Repo: repo, Tag: "v1"}},
 	}
-	if _, found := Parse(registry+"/team/api:v1", ""); found {
-		t.Fatal("an image without a reported digest was recognised")
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, found := ParseName(test.name)
+			if !found || got != test.want {
+				t.Fatalf("got %+v (found %v), want %+v", got, found, test.want)
+			}
+		})
+	}
+}
+
+func TestParseNameSkipsOtherRegistries(t *testing.T) {
+	for _, name := range []string{"nginx:1.27", "public.ecr.aws/nginx/nginx:1.27", "ghcr.io/team/api@" + digest, ""} {
+		if got, found := ParseName(name); found {
+			t.Errorf("%q was read as the ECR image %+v", name, got)
+		}
+	}
+}
+
+func TestParseContainer(t *testing.T) {
+	ref, _ := ParseContainer(registry+"/team/api:v1", registry+"/team/api@"+digest)
+	if want := (Ref{Repo: repo, Tag: "v1", Digest: digest}); ref != want {
+		t.Fatalf("running: got %+v, want %+v", ref, want)
+	}
+	ref, _ = ParseContainer(registry+"/team/api:v1", "")
+	if want := (Ref{Repo: repo, Tag: "v1"}); ref != want {
+		t.Fatalf("not pulled yet: got %+v, want %+v", ref, want)
+	}
+}
+
+func TestFindPrefersTheDigest(t *testing.T) {
+	// v1 moved to another image after the pod started.
+	held := []Image{{Digest: other, Tags: []string{"v1"}}, {Digest: digest}}
+
+	if image, found := Find(Ref{Repo: repo, Tag: "v1", Digest: digest}, held); !found || image.Digest != digest {
+		t.Fatalf("by digest: got %+v (found %v)", image, found)
+	}
+	if image, found := Find(Ref{Repo: repo, Tag: "v1"}, held); !found || image.Digest != other {
+		t.Fatalf("by tag: got %+v (found %v)", image, found)
+	}
+	if _, found := Find(Ref{Repo: repo, Tag: "v1", Digest: digest}, held[:1]); found {
+		t.Fatal("an image that is gone was found through its moved tag")
 	}
 }

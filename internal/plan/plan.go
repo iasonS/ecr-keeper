@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/iasonS/ecr-keeper/internal/images"
 )
 
 // Op is what to do with one image's marker tag.
@@ -17,12 +19,6 @@ const (
 	OnlyTag Op = "only-tag" // the marker is the image's last tag; removing it would delete the image
 )
 
-// Image is one image in the repository with all of its tags.
-type Image struct {
-	Digest string
-	Tags   []string
-}
-
 // Action is the decision for one image.
 type Action struct {
 	Op     Op
@@ -33,7 +29,7 @@ type Action struct {
 // Input is everything the decision needs.
 type Input struct {
 	Marker   string               // tag prefix of this cluster, for example "in-use-prod-"
-	Images   []Image              // the repository's images
+	Images   []images.Image       // the repository's images
 	Running  map[string]bool      // digests that run in the cluster now
 	LastSeen map[string]time.Time // when each digest last ran
 	Now      time.Time

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/iasonS/ecr-keeper/internal/images"
-	"github.com/iasonS/ecr-keeper/internal/plan"
 )
 
 const digest = "sha256:aaaaaaaaaaaa1111"
@@ -23,10 +22,10 @@ type fakeRegistry struct {
 	calls []string
 }
 
-func (f *fakeRegistry) List(context.Context, images.Repo) ([]plan.Image, error) {
-	var found []plan.Image
+func (f *fakeRegistry) List(context.Context, images.Repo) ([]images.Image, error) {
+	var found []images.Image
 	for digest, tags := range f.tags {
-		found = append(found, plan.Image{Digest: digest, Tags: tags})
+		found = append(found, images.Image{Digest: digest, Tags: tags})
 	}
 	return found, nil
 }

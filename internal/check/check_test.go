@@ -1,0 +1,183 @@
+package check
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/iasonS/ecr-keeper/internal/images"
+	"github.com/iasonS/ecr-keeper/internal/inuse"
+	"github.com/iasonS/ecr-keeper/internal/registry"
+)
+
+const (
+	first  = "sha256:aaaaaaaaaaaa1111"
+	second = "sha256:bbbbbbbbbbbb2222"
+)
+
+func repo(name string) images.Repo {
+	return images.Repo{Account: "123456789012", Region: "eu-west-1", Name: name}
+}
+
+func running(name, tag, digest, pod string) inuse.Use {
+	return inuse.Use{Ref: images.Ref{Repo: repo(name), Tag: tag, Digest: digest}, Need: inuse.Running, By: "pod " + pod}
+}
+
+func named(need inuse.Need, name, tag, by string) inuse.Use {
+	return inuse.Use{Ref: images.Ref{Repo: repo(name), Tag: tag}, Need: need, By: by}
+}
+
+type fakeCluster []inuse.Use
+
+func (f fakeCluster) All(context.Context) ([]inuse.Use, error) { return f, nil }
+
+type fakeRegistry struct {
+	images   map[string][]images.Image // by repository name
+	removals map[string]map[string]registry.Removal
+	broken   string // a repository whose preview fails
+
+	mutex    sync.Mutex // repositories are checked in parallel
+	policies []string
+}
+
+func (f *fakeRegistry) ListWithArchived(_ context.Context, repo images.Repo) ([]images.Image, error) {
+	return f.images[repo.Name], nil
+}
+
+func (f *fakeRegistry) Preview(_ context.Context, repo images.Repo, policy string) (map[string]registry.Removal, error) {
+	if repo.Name == f.broken {
+		return nil, errors.New("access denied")
+	}
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	f.policies = append(f.policies, policy)
+	return f.removals[repo.Name], nil
+}
+
+func run(t *testing.T, checker Checker) Report {
+	t.Helper()
+	report, err := checker.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report
+}
+
+func TestWhatHappensToAnImage(t *testing.T) {
+	tests := map[string]struct {
+		held     []images.Image
+		removals map[string]registry.Removal
+		want     string
+	}{
+		"kept":     {[]images.Image{{Digest: first, Tags: []string{"v1"}}}, nil, "kept"},
+		"gone":     {nil, nil, "not in ECR"},
+		"archived": {[]images.Image{{Digest: first, Archived: true}}, nil, "in the archive, cannot be pulled"},
+		"expires": {
+			[]images.Image{{Digest: first, Tags: []string{"v1"}}}, map[string]registry.Removal{first: {Rule: 2}},
+			"deleted within a day by rule 2",
+		},
+		"archives": {
+			[]images.Image{{Digest: first, Tags: []string{"v1"}}}, map[string]registry.Removal{first: {Rule: 3, Archive: true}},
+			"archived within a day by rule 3",
+		},
+		"another image expires": {
+			[]images.Image{{Digest: first, Tags: []string{"v1"}}, {Digest: second}}, map[string]registry.Removal{second: {Rule: 1}},
+			"kept",
+		},
+		"the tag moved and the old image expires": {
+			[]images.Image{{Digest: first}, {Digest: second, Tags: []string{"v1"}}}, map[string]registry.Removal{first: {Rule: 1}},
+			"deleted within a day by rule 1; a restart pulls another image, the tag moved",
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			report := run(t, Checker{
+				Cluster: fakeCluster{running("api", "v1", first, "web/api-1")},
+				Registry: &fakeRegistry{
+					images:   map[string][]images.Image{"api": test.held},
+					removals: map[string]map[string]registry.Removal{"api": test.removals},
+				},
+			})
+			if len(report.Findings) != 1 {
+				t.Fatalf("got %d findings, want 1", len(report.Findings))
+			}
+			if got := report.Findings[0].Outcome(); got != test.want {
+				t.Errorf("got %q, want %q", got, test.want)
+			}
+			if got, want := report.AtRisk() == 1, test.want != "kept"; got != want {
+				t.Errorf("at risk: got %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestOneFindingPerImageNamedByItsMostUrgentUse(t *testing.T) {
+	report := run(t, Checker{
+		Cluster: fakeCluster{
+			named(inuse.Rollback, "api", "v1", "replicaset web/api-5d"),
+			named(inuse.Scheduled, "api", "v1", "deployment web/api"),
+			running("api", "v1", first, "web/api-1"),
+			running("api", "v1", first, "web/api-2"),
+		},
+		Registry: &fakeRegistry{images: map[string][]images.Image{"api": {{Digest: first, Tags: []string{"v1"}}}}},
+	})
+	want := []Finding{{
+		Ref: images.Ref{Repo: repo("api"), Tag: "v1", Digest: first}, Status: Kept,
+		Need: inuse.Running, UsedBy: []string{"pod web/api-1", "pod web/api-2"},
+	}}
+	if !reflect.DeepEqual(report.Findings, want) {
+		t.Fatalf("got %+v, want %+v", report.Findings, want)
+	}
+}
+
+func TestPrint(t *testing.T) {
+	report := run(t, Checker{
+		Cluster: fakeCluster{
+			named(inuse.Rollback, "api", "v0", "replicaset web/api-old"),
+			named(inuse.Scheduled, "report", "v1", "cronjob web/report"),
+			running("api", "v1", first, "web/api-1"),
+			running("api", "v1", first, "web/api-2"),
+			running("web", "v1", second, "web/web-1"),
+			running("secret", "v1", second, "web/secret-1"),
+		},
+		Registry: &fakeRegistry{
+			images: map[string][]images.Image{
+				"api":    {{Digest: first, Tags: []string{"v1"}}},
+				"web":    {{Digest: second, Tags: []string{"v1"}}},
+				"secret": {{Digest: second, Tags: []string{"v1"}}},
+			},
+			removals: map[string]map[string]registry.Removal{"api": {first: {Rule: 2}}},
+			broken:   "secret",
+		},
+	})
+
+	var out strings.Builder
+	report.Print(&out)
+	want := `NEED        IMAGE                   WHAT HAPPENS                     USED BY
+running     api:v1 (aaaaaaaaaaaa)   deleted within a day by rule 2   pod web/api-1 and 1 more
+scheduled   report:v1               not in ECR                       cronjob web/report
+rollback    api:v0                  not in ECR                       replicaset web/api-old
+
+could not check secret: access denied
+4 images in 4 repositories: 2 at risk, 1 old versions without their image, 1 kept
+`
+	if out.String() != want {
+		t.Fatalf("got\n%s\nwant\n%s", out.String(), want)
+	}
+}
+
+func TestPolicyAndRepositoryAreUsed(t *testing.T) {
+	fake := &fakeRegistry{images: map[string][]images.Image{
+		"api": {{Digest: first, Tags: []string{"v1"}}}, "web": {{Digest: second, Tags: []string{"v1"}}},
+	}}
+	report := run(t, Checker{
+		Cluster:  fakeCluster{running("api", "v1", first, "web/api-1"), running("web", "v1", second, "web/web-1")},
+		Registry: fake, Policy: "{new policy}", Repository: "api",
+	})
+	if report.Repositories != 1 || !reflect.DeepEqual(fake.policies, []string{"{new policy}"}) {
+		t.Fatalf("checked %d repositories with the policies %q", report.Repositories, fake.policies)
+	}
+}

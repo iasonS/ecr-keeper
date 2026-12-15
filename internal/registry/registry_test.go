@@ -1,0 +1,98 @@
+package registry
+
+import (
+	"context"
+	"net/http/httptest"
+	"reflect"
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+
+	"github.com/iasonS/ecr-keeper/internal/fakeecr"
+	"github.com/iasonS/ecr-keeper/internal/images"
+)
+
+var repo = images.Repo{Account: "123456789012", Region: "eu-west-1", Name: "api"}
+
+func connect(t *testing.T, fake *fakeecr.Server) *ECR {
+	server := httptest.NewServer(fake)
+	t.Cleanup(server.Close)
+	return &ECR{Config: aws.Config{
+		BaseEndpoint: aws.String(server.URL),
+		Credentials:  credentials.NewStaticCredentialsProvider("test", "test", ""),
+	}}
+}
+
+func TestListReadsEveryPage(t *testing.T) {
+	ecr := connect(t, &fakeecr.Server{PageSize: 1, Repositories: map[string][]fakeecr.Image{"api": {
+		{Digest: "sha256:a", Tags: []string{"v1", "v2"}}, {Digest: "sha256:b", Archived: true}, {Digest: "sha256:c"},
+	}}})
+
+	active, err := ecr.List(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []images.Image{{Digest: "sha256:a", Tags: []string{"v1", "v2"}}, {Digest: "sha256:c"}}; !reflect.DeepEqual(active, want) {
+		t.Fatalf("active: got %+v, want %+v", active, want)
+	}
+
+	all, err := ecr.ListWithArchived(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 || !all[1].Archived {
+		t.Fatalf("with archived: got %+v", all)
+	}
+}
+
+func TestMissingRepositoryHasNoImages(t *testing.T) {
+	found, err := connect(t, &fakeecr.Server{}).ListWithArchived(context.Background(), repo)
+	if err != nil || found != nil {
+		t.Fatalf("got %+v and error %v, want nothing", found, err)
+	}
+}
+
+func TestPreviewWaitsAndReadsEveryPage(t *testing.T) {
+	fake := &fakeecr.Server{PageSize: 1, Repositories: map[string][]fakeecr.Image{"api": {
+		{Digest: "sha256:a", Expires: 1}, {Digest: "sha256:b"}, {Digest: "sha256:c", Expires: 4},
+	}}}
+	removals, err := connect(t, fake).Preview(context.Background(), repo, "{new policy}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]Removal{"sha256:a": {Rule: 1}, "sha256:c": {Rule: 4}}; !reflect.DeepEqual(removals, want) {
+		t.Fatalf("got %+v, want %+v", removals, want)
+	}
+	if fake.PolicyTested != "{new policy}" {
+		t.Fatalf("tested the policy %q", fake.PolicyTested)
+	}
+}
+
+func TestRepositoryWithoutPolicyRemovesNothing(t *testing.T) {
+	fake := &fakeecr.Server{
+		Repositories: map[string][]fakeecr.Image{"api": {{Digest: "sha256:a", Expires: 1}}}, NoPolicy: map[string]bool{"api": true},
+	}
+	removals, err := connect(t, fake).Preview(context.Background(), repo, "")
+	if err != nil || len(removals) != 0 {
+		t.Fatalf("got %+v and error %v, want nothing", removals, err)
+	}
+}
+
+func TestAddAndRemoveTag(t *testing.T) {
+	fake := &fakeecr.Server{Repositories: map[string][]fakeecr.Image{"api": {{Digest: "sha256:a", Tags: []string{"v1"}}}}}
+	ecr := connect(t, fake)
+
+	if err := ecr.AddTag(context.Background(), repo, "sha256:a", "in-use-prod-a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.Repositories["api"][0].Tags; !reflect.DeepEqual(got, []string{"v1", "in-use-prod-a"}) {
+		t.Fatalf("after adding: %v", got)
+	}
+	if err := ecr.RemoveTag(context.Background(), repo, "in-use-prod-a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := fake.Repositories["api"][0].Tags; !reflect.DeepEqual(got, []string{"v1"}) {
+		t.Fatalf("after removing: %v", got)
+	}
+}
