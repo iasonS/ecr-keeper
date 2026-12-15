@@ -1,0 +1,9 @@
+apiVersion: v2
+name: ecr-keeper
+description: Warns before ECR deletes an image the cluster still needs
+type: application
+version: 0.1.0
+appVersion: 0.1.0
+home: https://github.com/iasonS/ecr-keeper
+sources:
+  - https://github.com/iasonS/ecr-keeper

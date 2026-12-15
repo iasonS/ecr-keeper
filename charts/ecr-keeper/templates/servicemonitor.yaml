@@ -1,0 +1,19 @@
+{{- if .Values.serviceMonitor.enabled -}}
+{{- $labels := dict "root" . "component" "watch" -}}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "ecr-keeper.fullname" . }}-watch
+  labels:
+    {{- include "ecr-keeper.labels" $labels | nindent 4 }}
+    {{- with .Values.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "ecr-keeper.selector" $labels | nindent 6 }}
+  endpoints:
+    - port: metrics
+      interval: {{ .Values.serviceMonitor.interval }}
+{{- end }}
