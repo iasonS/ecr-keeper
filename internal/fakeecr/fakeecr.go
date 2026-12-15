@@ -38,7 +38,7 @@ type request struct {
 	NextToken           string
 	ImageTag            string
 	ImageDigest         string
-	ImageIds            []imageID
+	ImageIDs            []imageID
 	Filter              struct{ ImageStatus string }
 }
 
@@ -75,7 +75,7 @@ func (s *Server) ServeHTTP(out http.ResponseWriter, in *http.Request) {
 	case "GetLifecyclePolicyPreview":
 		s.getPreview(out, body)
 	case "BatchGetImage":
-		reply(out, map[string]any{"images": []any{map[string]any{"imageManifest": "{}", "imageId": body.ImageIds[0]}}})
+		reply(out, map[string]any{"images": []any{map[string]any{"imageManifest": "{}", "imageId": body.ImageIDs[0]}}})
 	case "PutImage":
 		s.putImage(out, body)
 	case "BatchDeleteImage":
@@ -160,7 +160,7 @@ func (s *Server) deleteTag(out http.ResponseWriter, body request) {
 	var left []Image
 	for _, image := range s.Repositories[body.RepositoryName] {
 		had := len(image.Tags)
-		image.Tags = slices.DeleteFunc(slices.Clone(image.Tags), func(tag string) bool { return tag == body.ImageIds[0].ImageTag })
+		image.Tags = slices.DeleteFunc(slices.Clone(image.Tags), func(tag string) bool { return tag == body.ImageIDs[0].ImageTag })
 		if had == 0 || len(image.Tags) > 0 {
 			left = append(left, image)
 		}
@@ -186,11 +186,11 @@ func (s *Server) replyPage(out http.ResponseWriter, field string, items []any, t
 
 func reply(out http.ResponseWriter, body any) {
 	out.Header().Set("Content-Type", "application/x-amz-json-1.1")
-	json.NewEncoder(out).Encode(body)
+	_ = json.NewEncoder(out).Encode(body) // fails only when the client hung up
 }
 
 func fail(out http.ResponseWriter, code string) {
 	out.Header().Set("Content-Type", "application/x-amz-json-1.1")
 	out.WriteHeader(http.StatusBadRequest)
-	json.NewEncoder(out).Encode(map[string]string{"__type": code, "message": code})
+	_ = json.NewEncoder(out).Encode(map[string]string{"__type": code, "message": code})
 }

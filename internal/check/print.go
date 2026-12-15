@@ -33,7 +33,7 @@ func printTable(out io.Writer, findings []Finding) {
 	for _, finding := range findings {
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", finding.Need, finding.Image(), finding.Outcome(), usedBy(finding.UsedBy))
 	}
-	table.Flush()
+	_ = table.Flush() // nothing useful to do when the terminal is gone
 	fmt.Fprintln(out)
 }
 
@@ -52,8 +52,10 @@ func (f Finding) Image() string {
 
 // Outcome says in words what happens to the image.
 func (f Finding) Outcome() string {
-	text := string(f.Status)
+	var text string
 	switch f.Status {
+	case Kept:
+		text = "kept"
 	case Gone:
 		text = "not in ECR"
 	case Archived:

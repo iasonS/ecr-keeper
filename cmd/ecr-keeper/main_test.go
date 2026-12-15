@@ -20,8 +20,27 @@ func TestWrongUseIsNotReadAsImagesAtRisk(t *testing.T) {
 	for name, args := range tests {
 		t.Run(name, func(t *testing.T) {
 			err := run(t.Context(), args)
-			if err == nil || errors.Is(err, errAtRisk) || errors.Is(err, flag.ErrHelp) {
-				t.Fatalf("run(%q) = %v, want an error that exits with 1", args, err)
+			if got := exitCode(err); got != 1 {
+				t.Fatalf("run(%q) = %v, exits with %d, want 1", args, err, got)
+			}
+		})
+	}
+}
+
+func TestExitCodes(t *testing.T) {
+	tests := map[string]struct {
+		err  error
+		want int
+	}{
+		"nothing at risk": {err: nil, want: 0},
+		"help":            {err: flag.ErrHelp, want: 0},
+		"images at risk":  {err: errAtRisk, want: 2},
+		"failure":         {err: errors.New("no connection"), want: 1},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			if got := exitCode(test.err); got != test.want {
+				t.Fatalf("exitCode(%v) = %d, want %d", test.err, got, test.want)
 			}
 		})
 	}

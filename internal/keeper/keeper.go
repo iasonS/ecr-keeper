@@ -96,6 +96,8 @@ func (k *Keeper) do(ctx context.Context, repo images.Repo, action plan.Action) e
 			return err
 		}
 		delete(k.lastSeen[repo], action.Digest)
+	case plan.OnlyTag:
+		// Left in place: ECR would delete the image with its last tag.
 	}
 	return nil
 }

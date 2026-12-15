@@ -137,6 +137,7 @@ Go runs in Docker for these:
 
     make build    # bin/ecr-keeper for this machine
     make test     # go vet, go test and helm lint
+    make lint     # golangci-lint, with formatting
 
 `make e2e` installs the chart in a throwaway kind cluster and checks the result of all three
 commands against a fake ECR API. It needs docker, kind, kubectl, helm, go and curl on your machine.

@@ -8,6 +8,9 @@ test:
 	$(GO) sh -c 'go vet ./... && go test ./...'
 	helm lint charts/ecr-keeper
 
+lint:
+	docker run --rm -v $(CURDIR):/src -w /src -v ecr-keeper-lint:/root/.cache golangci/golangci-lint:v2.16.0 golangci-lint run ./...
+
 # bin/ecr-keeper for this machine
 build:
 	GOOS=$(HOST_OS) GOARCH=$(HOST_ARCH) $(GO) go build -buildvcs=false -trimpath -o bin/ecr-keeper ./cmd/ecr-keeper
@@ -22,4 +25,4 @@ tidy:
 image:
 	docker build -t ecr-keeper:local .
 
-.PHONY: test build e2e tidy image
+.PHONY: test lint build e2e tidy image

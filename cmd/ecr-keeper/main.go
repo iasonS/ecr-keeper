@@ -37,22 +37,30 @@ var errAtRisk = errors.New("images at risk")
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
 	err := run(ctx, os.Args[1:])
-	if err == nil || errors.Is(err, flag.ErrHelp) {
-		return
+	stop()
+	code := exitCode(err)
+	if code == 1 {
+		fmt.Fprintln(os.Stderr, "ecr-keeper:", err)
 	}
-	if errors.Is(err, errAtRisk) {
-		os.Exit(2)
+	os.Exit(code)
+}
+
+func exitCode(err error) int {
+	switch {
+	case err == nil, errors.Is(err, flag.ErrHelp):
+		return 0
+	case errors.Is(err, errAtRisk):
+		return 2
+	default:
+		return 1
 	}
-	fmt.Fprintln(os.Stderr, "ecr-keeper:", err)
-	os.Exit(1)
 }
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("no command given\n\n" + usageText)
+		fmt.Fprint(os.Stderr, usageText, "\n")
+		return errors.New("no command given")
 	}
 	switch args[0] {
 	case "check":
@@ -68,7 +76,8 @@ func run(ctx context.Context, args []string) error {
 		fmt.Print(usageText)
 		return nil
 	}
-	return fmt.Errorf("unknown command %q\n\n%s", args[0], usageText)
+	fmt.Fprint(os.Stderr, usageText, "\n")
+	return fmt.Errorf("unknown command %q", args[0])
 }
 
 // parseFlags returns a wrong flag as an error, so that it exits with 1 and not with the 2 that
